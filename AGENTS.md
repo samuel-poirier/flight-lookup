@@ -4,9 +4,9 @@ This file is the only agent contract for the repository. `CLAUDE.md`, `GEMINI.md
 
 ## Project
 
-- Name: software-factory-repo-bootstrap
-- Purpose: a starter a human clones so coding agents can implement a new repository, and a human can review proof and merge.
-- Stack: none yet. Fill this in when a stack is added.
+- Name: flight-lookup
+- Purpose: a fullscreen overhead departure board for a Raspberry Pi Zero 2 W.
+- Stack: Go 1.26, Wails v3.2.0, vanilla HTML/CSS/JS frontend.
 - Human owner: [@samuel-poirier](https://github.com/samuel-poirier). The owner reviews proof and merges.
 
 ## Workflow

@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+# linux/arm64 build environment matching 64-bit Raspberry Pi OS (Debian 13).
+FROM --platform=linux/arm64 debian:trixie
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    curl \
+    git \
+    pkg-config \
+    libgtk-4-dev \
+    libwebkitgtk-6.0-dev \
+    xvfb \
+    libgtk-4-1 \
+    libwebkitgtk-6.0-4 \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG GO_VERSION=1.26.12
+RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-arm64.tar.gz" | tar -C /usr/local -xz
+ENV PATH="/usr/local/go/bin:${PATH}"
+ENV GOTOOLCHAIN=local
+
+WORKDIR /src
