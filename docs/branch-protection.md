@@ -14,6 +14,8 @@ Target the default branch.
   - `proof`
   - `conventional-commit`
   - `test`
+  - `arm64`
+  - `screenshots`
   The picker sometimes shows them as `PR hygiene / <job>`. Use the string the picker shows.
 - **Block force pushes.** Leave this on. It is the default for a ruleset.
 - **Require linear history.** Allow squash merges or rebase merges in the repository settings, and turn merge commits off. Linear history rejects merge commits, and GitHub requires squash or rebase to be allowed before the rule can be satisfied.
