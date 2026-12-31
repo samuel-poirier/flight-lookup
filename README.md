@@ -59,7 +59,7 @@ The first launch shows the location screen. **Detect automatically** asks [ipwho
 
 Settings are stored in `$XDG_CONFIG_HOME/flight-lookup/settings.json`, usually `~/.config/flight-lookup/settings.json`. The next launch goes straight to the board. Route lookups are cached in memory and in `~/.cache/flight-lookup/routes.json`.
 
-The board refreshes every 30 seconds. **REFRESH** asks for a new snapshot and is debounced so it cannot break the airplanes.live 1 request/second limit. If a refresh fails, the last data stays on screen and the next tick retries.
+The board refreshes every 5 minutes by default. Settings → Auto-refresh → CHANGE offers 1, 2, 3, 5, 10, and 15 minutes. 30 seconds is offered only while an airplanes.live key is active. The chosen interval is saved. Settings shows the approximate automatic calls per day (`86400 / interval`) and notes that manual **REFRESH** also counts toward the daily limit. On adsb.lol, an interval that would exceed 500 calls/day shows a warning. **REFRESH** asks for a new snapshot and is debounced so it cannot break the 1 request/second limit. If a refresh fails, the last data stays on screen and the next tick retries.
 
 When more than three flights are overhead, use the large Up and Down buttons. Touch-drag scrolling is unreliable on this panel.
 
@@ -111,7 +111,7 @@ Neither free source can sustain a 30 second refresh for a full day:
 - [adsb.lol API limits](https://www.adsb.lol/docs/open-data/api), updated 4 December 2026: no key, 500 requests/day per IP. A free adhoc key is 1,000/day. Over quota returns 429.
 - [OpenSky REST API](https://openskynetwork.github.io/opensky-api/rest.html): anonymous users get 400 credits/day. A bounding box of 50 nm around Montréal is under 25 square degrees, so each `/api/states/all` call costs 1 credit. A free Standard account gets 4,000 credits/day, which can cover 2,880 calls, but that needs an OpenSky account and OAuth client. A live call from this environment failed during the TLS handshake.
 
-adsb.lol is the closer no-key fallback: 500 requests/day versus OpenSky's 400 anonymous credits, and it needs no account. 2,880 calls/day does not fit in 500. The board therefore refreshes adsb.lol every 180 seconds, which leaves room for manual refreshes, and it shows that real interval. With an airplanes.live key, the default interval stays 30 seconds.
+adsb.lol is the closer no-key fallback: 500 requests/day versus OpenSky's 400 anonymous credits, and it needs no account. A 30 second refresh is 2,880 calls/day and does not fit in 500. The default interval is therefore 5 minutes for every source, about 288 automatic calls/day, which leaves room for manual refreshes. Saved settings that still hold the old 30 second or 180 second defaults migrate to 5 minutes. An interval chosen in Settings is kept. airplanes.live has no daily cap documented in this app, so Settings shows its calls/day and does not invent a limit warning.
 
 A failed update keeps the last flights, switches LIVE to STALE or OFFLINE, and shows `source unavailable` when the active source cannot be reached. Airline, IATA flight number, and route still come from adsbdb, with an in-memory and disk cache.
 

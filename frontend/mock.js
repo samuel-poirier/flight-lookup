@@ -32,20 +32,31 @@
   const settings = {
     location_set: mode !== "startup",
     lat: 45.5017, lon: -73.5673, label: "Montréal, QC",
-    radius_nm: mode === "live" ? 50 : 25, units: "aviation", refresh_s: 180,
+    radius_nm: mode === "live" ? 50 : 25, units: "aviation",
+    refresh_s: mode === "settings-warn" ? 120 : 300,
   };
+
+  function budget() {
+    const refresh = settings.refresh_s || 300;
+    const calls = Math.floor(86400 / refresh);
+    const warning = calls > 500 ? `About ${calls} calls/day exceeds adsb.lol's 500/day limit. Manual REFRESH also counts.` : "";
+    return { refresh, calls, warning };
+  }
 
   window.FLIGHT_LOOKUP_MOCK = {
     mode,
     stamp,
     async GetState() {
+      const b = budget();
       return {
         settings,
         need_location: mode === "startup",
         source: "adsb.lol",
         source_label: "Data: adsb.lol (free)",
         key_set: false,
-        refresh_s: 180,
+        refresh_s: b.refresh,
+        calls_per_day: b.calls,
+        limit_warning: b.warning,
       };
     },
     async DetectLocation() {
@@ -72,7 +83,9 @@
         source: key ? "airplanes.live" : "adsb.lol",
         source_label: key ? "Data: airplanes.live (key)" : "Data: adsb.lol (free)",
         key_set: Boolean(key),
-        refresh_s: key ? 30 : 180,
+        refresh_s: settings.refresh_s,
+        calls_per_day: budget().calls,
+        limit_warning: key ? "" : budget().warning,
       };
     },
     async RefreshBoard() {
@@ -108,8 +121,8 @@
   function snap(list) {
     return {
       location_label: "Montréal, QC",
-      lat: 45.5017, lon: -73.5673, radius_nm: 25, units: "aviation", refresh_s: 30,
-      flights: list, updated_at: new Date().toISOString(), error: "", stale: false, refresh_s: 180,
+      lat: 45.5017, lon: -73.5673, radius_nm: 25, units: "aviation", refresh_s: settings.refresh_s,
+      flights: list, updated_at: new Date().toISOString(), error: "", stale: false,
     };
   }
 })();

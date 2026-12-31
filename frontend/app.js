@@ -3,7 +3,7 @@
   const mockMode = new URLSearchParams(location.search).get("mock");
   const state = {
     screen: "boot",
-    settings: { location_set: false, lat: 45.5017, lon: -73.5673, label: "Montréal, QC", radius_nm: 25, units: "aviation", refresh_s: 30 },
+    settings: { location_set: false, lat: 45.5017, lon: -73.5673, label: "Montréal, QC", radius_nm: 25, units: "aviation", refresh_s: 300 },
     snapshot: null,
     error: "",
     detectError: "",
@@ -12,7 +12,10 @@
     lon: "-73.5673",
     city: "Montréal, QC",
     scroll: 0,
-    countdown: 30,
+    countdown: 300,
+    source: "adsb.lol",
+    callsPerDay: 288,
+    limitWarning: "",
     lastRefresh: 0,
     refreshing: false,
     updatedText: "",
@@ -41,6 +44,44 @@
     return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
   }
 
+  function intervalLabel(seconds) {
+    const s = Number(seconds) || 300;
+    if (s < 60) return s + " s";
+    if (s % 60 === 0) return (s / 60) + " min";
+    return s + " s";
+  }
+
+  function countdownLabel(seconds) {
+    const s = Math.max(0, Number(seconds) || 0);
+    if (s < 60) return s + " s";
+    const m = Math.floor(s / 60);
+    const r = String(s % 60).padStart(2, "0");
+    return m + ":" + r;
+  }
+
+  function updateLine() {
+    const every = intervalLabel(state.settings.refresh_s || 300);
+    return `Next update in ${countdownLabel(state.countdown)} · every ${every}`;
+  }
+
+  function callsPerDay(seconds) {
+    const s = Number(seconds) || 300;
+    return Math.floor(86400 / s);
+  }
+
+  function refreshPresets() {
+    return state.keySet ? [30, 60, 120, 180, 300, 600, 900] : [60, 120, 180, 300, 600, 900];
+  }
+
+  function limitWarning() {
+    if (state.limitWarning) return state.limitWarning;
+    const calls = callsPerDay(state.settings.refresh_s);
+    if (state.source === "adsb.lol" && calls > 500) {
+      return `About ${calls} calls/day exceeds adsb.lol's 500/day limit. Manual REFRESH also counts.`;
+    }
+    return "";
+  }
+
   function flaps(code) {
     const chars = (code || "   ").toUpperCase().padEnd(3, " ").slice(0, 3).split("");
     return chars.map((ch) => `<span class="fl">${ch.trim() ? ch : ""}</span>`).join("");
@@ -55,6 +96,7 @@
     root.classList.remove("has-error");
     if (state.screen === "startup") return renderStartup();
     if (state.screen === "settings") return renderSettings();
+    if (state.screen === "refresh") return renderRefresh();
     return renderBoard();
   }
 
@@ -96,7 +138,7 @@
       <div class="foot">
         <div class="route2">${footerRoute(closest)}<span>${flights.length} flight${flights.length === 1 ? "" : "s"} within ${snap.radius_nm || state.settings.radius_nm} nm</span></div>
         <div class="sp"></div>
-        <div class="upd"><b>Next update in ${state.countdown} s · every ${state.settings.refresh_s || 30} s</b><br><span class="muted">${state.updatedText ? "Updated " + state.updatedText : "Waiting for first update"}</span></div>
+        <div class="upd"><b>${updateLine()}</b><br><span class="muted">${state.updatedText ? "Updated " + state.updatedText : "Waiting for first update"}</span></div>
         <button class="btn primary refresh" data-act="refresh"><svg><use href="#i-refresh"/></svg>REFRESH</button>
       </div>`;
   }
@@ -188,7 +230,8 @@
         <div class="set-list">
           <div class="set-row"><div><div class="k">Location</div><div class="s">${s.location_set ? `Manual · ${Number(s.lat).toFixed(4)}, ${Number(s.lon).toFixed(4)}` : "Not set"}</div></div><div class="v">${escapeHtml(s.label || "—")}</div><button class="btn change" data-act="ch-loc">CHANGE</button></div>
           <div class="set-row"><div><div class="k">Search radius</div><div class="s">Flights within this distance</div></div><div class="v">${s.radius_nm} nm</div><button class="btn change" data-act="ch-rad">CHANGE</button></div>
-          <div class="set-row"><div><div class="k">Auto-refresh</div><div class="s">${state.updatedText ? "Last updated " + state.updatedText : "Waiting"}</div></div><div class="v">Every ${s.refresh_s} s</div><button class="btn change" data-act="ch-ref">CHANGE</button></div>
+          <div class="set-row"><div><div class="k">Auto-refresh</div><div class="s">About ${callsPerDay(s.refresh_s)} calls/day. Manual REFRESH also counts.</div></div><div class="v">${intervalLabel(s.refresh_s)}</div><button class="btn change" data-act="ch-ref">CHANGE</button></div>
+          ${limitWarning() ? `<div class="warn">${escapeHtml(limitWarning())}</div>` : ""}
           <div class="set-row"><div><div class="k">Units</div><div class="s">Altitude and speed</div></div><div class="v">${unitLabel}</div><button class="btn change" data-act="ch-units">CHANGE</button></div>
         </div>
         <div class="side">
@@ -202,6 +245,23 @@
           <button class="exit" data-act="exit"><svg width="28" height="28"><use href="#i-power"/></svg>EXIT APP</button>
           <div class="hint">Closes the app so it can be restarted.</div>
         </div>
+      </div>`;
+  }
+
+  function renderRefresh() {
+    const current = state.settings.refresh_s || 300;
+    root.dataset.screen = "refresh";
+    root.innerHTML = `
+      <div class="set-hd">
+        <button class="btn back" data-act="back-set"><svg width="24" height="24"><use href="#i-back"/></svg>BACK</button>
+        <h1>AUTO-REFRESH</h1>
+      </div>
+      <div class="preset-wrap">
+        <div class="preset-grid">
+          ${refreshPresets().map((s) => `<button class="btn preset ${s === current ? "on" : ""}" data-act="pick-ref" data-refresh="${s}">${intervalLabel(s)}<small>${callsPerDay(s)}/day</small></button>`).join("")}
+        </div>
+        <div class="s">About ${callsPerDay(current)} calls/day at every ${intervalLabel(current)}. Manual REFRESH also counts toward the daily limit.</div>
+        ${limitWarning() ? `<div class="warn">${escapeHtml(limitWarning())}</div>` : `<div class="s">${state.keySet ? "30 s is available with an airplanes.live key." : "30 s is available only with an airplanes.live key."}</div>`}
       </div>`;
   }
 
@@ -234,7 +294,7 @@
         const d = new Date();
         state.updatedText = d.toTimeString().slice(0, 8);
       }
-      state.countdown = state.settings.refresh_s || 30;
+      state.countdown = state.settings.refresh_s || 300;
       state.lastRefresh = Date.now();
       if (state.scroll > Math.max(0, (snap.flights || []).length - 3)) state.scroll = 0;
     } catch (err) {
@@ -249,15 +309,15 @@
     try {
       const st = await api.call("GetState");
       state.settings = st.settings || st.Settings || state.settings;
-      state.sourceLabel = st.source_label || st.SourceLabel || "Data: adsb.lol (free)";
-      state.keySet = Boolean(st.key_set ?? st.KeySet);
-      if (st.refresh_s || st.RefreshS) state.settings.refresh_s = st.refresh_s || st.RefreshS;
+      applyState(st);
       const need = st.need_location ?? st.NeedLocation;
       state.radius = state.settings.radius_nm || 25;
       if (need || mockMode === "startup") state.screen = "startup";
       else {
         await refresh(false);
-        state.screen = mockMode === "settings" ? "settings" : "board";
+        if (mockMode === "settings-presets") state.screen = "refresh";
+        else if (mockMode && mockMode.startsWith("settings")) state.screen = "settings";
+        else state.screen = "board";
       }
     } catch (err) {
       state.screen = "startup";
@@ -278,6 +338,7 @@
     const act = btn.dataset.act;
     if (act === "settings") { state.screen = "settings"; render(); }
     if (act === "back") { state.screen = state.settings.location_set ? "board" : "startup"; render(); }
+    if (act === "back-set") { state.screen = "settings"; render(); }
     if (act === "refresh") refresh(true);
     if (act === "up") { state.scroll = Math.max(0, state.scroll - 1); render(); }
     if (act === "down") {
@@ -327,11 +388,13 @@
       state.settings = await api.call("UpdateSettings", next, state.settings.units, state.settings.refresh_s);
       render();
     }
-    if (act === "ch-ref") {
-      const order = [15, 30, 60];
-      const cur = state.settings.refresh_s;
-      const next = order[(Math.max(0, order.indexOf(cur)) + 1) % order.length];
+    if (act === "ch-ref") { state.screen = "refresh"; render(); }
+    if (act === "pick-ref") {
+      const next = Number(btn.dataset.refresh);
       state.settings = await api.call("UpdateSettings", state.settings.radius_nm, state.settings.units, next);
+      state.callsPerDay = callsPerDay(next);
+      state.limitWarning = "";
+      state.screen = "settings";
       render();
     }
     if (act === "ch-units") {
@@ -359,8 +422,11 @@
     if (!st) return;
     state.settings = st.settings || st.Settings || state.settings;
     state.sourceLabel = st.source_label || st.SourceLabel || state.sourceLabel;
+    state.source = st.source || st.Source || state.source;
     state.keySet = Boolean(st.key_set ?? st.KeySet);
     if (st.refresh_s || st.RefreshS) state.settings.refresh_s = st.refresh_s || st.RefreshS;
+    state.callsPerDay = st.calls_per_day || st.CallsPerDay || callsPerDay(state.settings.refresh_s);
+    state.limitWarning = st.limit_warning || st.LimitWarning || "";
   }
 
   async function savePlace(lat, lon, label) {
@@ -380,7 +446,7 @@
     const clockEl = document.querySelector(".clock");
     if (clockEl) clockEl.textContent = clock();
     const upd = document.querySelector(".upd b");
-    if (upd) upd.textContent = `Next update in ${state.countdown} s · every ${state.settings.refresh_s || 30} s`;
+    if (upd) upd.textContent = updateLine();
     if (state.countdown <= 0) refresh(false);
   }, 1000);
 

@@ -29,6 +29,8 @@ const screens = [
   { name: "settings-source", mock: "settings" },
   { name: "startup", mock: "startup" },
   { name: "settings", mock: "settings" },
+  { name: "settings-warning", mock: "settings-warn" },
+  { name: "settings-presets", mock: "settings-presets" },
 ];
 
 function serve() {

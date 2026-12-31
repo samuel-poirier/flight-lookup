@@ -36,6 +36,8 @@ type State struct {
 	SourceLabel  string            `json:"source_label"`
 	KeySet       bool              `json:"key_set"`
 	RefreshS     int               `json:"refresh_s"`
+	CallsPerDay  int               `json:"calls_per_day"`
+	LimitWarning string            `json:"limit_warning"`
 }
 
 func newApp() (*App, error) {
@@ -81,6 +83,10 @@ func (a *App) GetState() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	choice := provider.Select(a.cfg.APIKey, a.cfg.RefreshS)
+	return a.stateLocked(choice)
+}
+
+func (a *App) stateLocked(choice provider.Choice) State {
 	return State{
 		Settings:     a.publicSettingsLocked(),
 		NeedLocation: !a.cfg.LocationSet,
@@ -88,6 +94,8 @@ func (a *App) GetState() State {
 		SourceLabel:  choice.Label,
 		KeySet:       choice.Keyed,
 		RefreshS:     choice.RefreshS,
+		CallsPerDay:  provider.CallsPerDay(choice.RefreshS),
+		LimitWarning: provider.LimitWarning(choice.Name, choice.RefreshS),
 	}
 }
 
@@ -133,6 +141,9 @@ func (a *App) UpdateSettings(radiusNM int, units string, refreshS int) (settings
 	defer a.mu.Unlock()
 	a.cfg.RadiusNM = radiusNM
 	a.cfg.Units = units
+	if refreshS != a.cfg.RefreshS {
+		a.cfg.RefreshChosen = true
+	}
 	a.cfg.RefreshS = refreshS
 	a.cfg = a.cfg.Normalized()
 	if err := settings.Save(a.path, a.cfg); err != nil {
@@ -153,14 +164,7 @@ func (a *App) SetAPIKey(key string) (State, error) {
 	}
 	a.applyProviderLocked()
 	choice := provider.Select(a.cfg.APIKey, a.cfg.RefreshS)
-	return State{
-		Settings:     a.publicSettingsLocked(),
-		NeedLocation: !a.cfg.LocationSet,
-		Source:       choice.Name,
-		SourceLabel:  choice.Label,
-		KeySet:       choice.Keyed,
-		RefreshS:     choice.RefreshS,
-	}, nil
+	return a.stateLocked(choice), nil
 }
 
 // RefreshBoard fetches overhead flights. Errors keep the last good snapshot.
