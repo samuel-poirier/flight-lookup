@@ -86,9 +86,10 @@ func (b *Builder) Refresh(ctx context.Context, cfg settings.Settings) Snapshot {
 	}
 	aircraft, err := b.Nearby.Nearby(ctx, cfg.Lat, cfg.Lon, cfg.RadiusNM)
 	if err != nil {
+		msg := UserError(err)
 		if len(b.last.Flights) > 0 || !b.last.UpdatedAt.IsZero() {
 			stale := b.last
-			stale.Error = err.Error()
+			stale.Error = msg
 			stale.Stale = true
 			stale.LocationLabel = cfg.Label
 			stale.RadiusNM = cfg.RadiusNM
@@ -96,7 +97,7 @@ func (b *Builder) Refresh(ctx context.Context, cfg settings.Settings) Snapshot {
 			stale.RefreshS = cfg.RefreshS
 			return stale
 		}
-		snap.Error = err.Error()
+		snap.Error = msg
 		return snap
 	}
 
@@ -153,8 +154,8 @@ func (b *Builder) enrich(ctx context.Context, origin geo.Point, ac airplanes.Air
 		}
 		return f
 	}
-	if route.CallsignIATA != "" {
-		f.FlightNumber = route.CallsignIATA
+	if iata := usableIATA(route.CallsignIATA, route.AirlineIATA); iata != "" {
+		f.FlightNumber = iata
 	}
 	if route.AirlineIATA != "" {
 		f.AirlineCode = route.AirlineIATA
@@ -167,6 +168,22 @@ func (b *Builder) enrich(ctx context.Context, origin geo.Point, ac airplanes.Air
 	f.OriginCity = route.OriginCity
 	f.DestCity = route.DestCity
 	return f
+}
+
+func usableIATA(callsignIATA, airlineIATA string) string {
+	cs := strings.ToUpper(strings.TrimSpace(callsignIATA))
+	if cs == "" {
+		return ""
+	}
+	for _, r := range cs {
+		if r >= 'A' && r <= 'Z' {
+			return cs
+		}
+	}
+	if airlineIATA != "" {
+		return strings.ToUpper(airlineIATA) + cs
+	}
+	return ""
 }
 
 func fallbackNumber(ac airplanes.Aircraft) string {
@@ -198,6 +215,27 @@ func aircraftLabel(ac airplanes.Aircraft) string {
 		return ac.TypeCode
 	}
 	return "Aircraft"
+}
+
+const (
+	keyRejectedMessage = "airplanes.live key rejected"
+	unavailableMessage = "source unavailable"
+)
+
+// UserError turns a fetch failure into the board message.
+func UserError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "airplanes.live") && (strings.Contains(lower, "status 403") || strings.Contains(lower, "api key")) {
+		return keyRejectedMessage
+	}
+	if strings.Contains(lower, "status 429") || strings.Contains(lower, "status 5") || strings.Contains(lower, "timeout") || strings.Contains(lower, "connection") {
+		return unavailableMessage
+	}
+	return msg
 }
 
 // FormatMeta is the closest-flight subtitle used by tests.

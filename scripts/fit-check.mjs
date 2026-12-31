@@ -25,6 +25,8 @@ const screens = [
   { name: "board-scroll", mock: "scroll" },
   { name: "board-empty", mock: "empty" },
   { name: "board-error", mock: "error" },
+  { name: "board-auth", mock: "auth" },
+  { name: "settings-source", mock: "settings" },
   { name: "startup", mock: "startup" },
   { name: "settings", mock: "settings" },
 ];

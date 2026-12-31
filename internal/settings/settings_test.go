@@ -29,6 +29,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 		RadiusNM:    50,
 		Units:       "metric",
 		RefreshS:    30,
+		APIKey:      "test-key",
 	}
 	if err := Save(path, in); err != nil {
 		t.Fatal(err)
@@ -37,7 +38,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.LocationSet || got.Lat != ExampleLat || got.RadiusNM != 50 || got.Units != "metric" {
+	if !got.LocationSet || got.Lat != ExampleLat || got.RadiusNM != 50 || got.Units != "metric" || got.APIKey != "test-key" {
 		t.Fatalf("loaded = %+v", got)
 	}
 	if _, err := os.Stat(path); err != nil {

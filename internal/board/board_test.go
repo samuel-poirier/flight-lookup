@@ -86,6 +86,36 @@ func TestRefreshKeepsLastDataOnError(t *testing.T) {
 	}
 }
 
+func TestRefreshMapsAirplanesAuthError(t *testing.T) {
+	b := &Builder{
+		Nearby: fakeNearby{err: errors.New(`airplanes.live status 403: {"message":"Missing or invalid API key. To get an API key, contact us at contact@airplanes.live or visit https://airplanes.live/api-plans/"}`)},
+	}
+	cfg := settings.Default()
+	cfg.LocationSet = true
+	cfg.Lat = settings.ExampleLat
+	cfg.Lon = settings.ExampleLon
+	cfg.Label = settings.ExampleCityLabel
+	snap := b.Refresh(context.Background(), cfg)
+	want := "airplanes.live key rejected"
+	if snap.Error != want {
+		t.Fatalf("error = %q, want %q", snap.Error, want)
+	}
+}
+
+func TestRefreshMapsUnavailableSource(t *testing.T) {
+	b := &Builder{
+		Nearby: fakeNearby{err: errors.New("adsb.lol status 429")},
+	}
+	cfg := settings.Default()
+	cfg.LocationSet = true
+	cfg.Lat = settings.ExampleLat
+	cfg.Lon = settings.ExampleLon
+	snap := b.Refresh(context.Background(), cfg)
+	if snap.Error != "source unavailable" {
+		t.Fatalf("error = %q", snap.Error)
+	}
+}
+
 func TestRefreshSkipsGroundAircraft(t *testing.T) {
 	b := &Builder{
 		Nearby: fakeNearby{aircraft: []airplanes.Aircraft{

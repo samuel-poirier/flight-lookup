@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/samuel-poirier/flight-lookup/internal/adsbdb"
-	"github.com/samuel-poirier/flight-lookup/internal/airplanes"
 	"github.com/samuel-poirier/flight-lookup/internal/board"
 	"github.com/samuel-poirier/flight-lookup/internal/geo"
+	"github.com/samuel-poirier/flight-lookup/internal/provider"
 	"github.com/samuel-poirier/flight-lookup/internal/settings"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -32,6 +32,10 @@ type App struct {
 type State struct {
 	Settings     settings.Settings `json:"settings"`
 	NeedLocation bool              `json:"need_location"`
+	Source       string            `json:"source"`
+	SourceLabel  string            `json:"source_label"`
+	KeySet       bool              `json:"key_set"`
+	RefreshS     int               `json:"refresh_s"`
 }
 
 func newApp() (*App, error) {
@@ -49,22 +53,42 @@ func newApp() (*App, error) {
 	}
 	routes := adsbdb.New()
 	routes.CachePath = filepath.Join(cacheDir, "flight-lookup", "routes.json")
-	return &App{
+	app := &App{
 		cfg:     cfg,
 		path:    path,
 		locator: geo.NewLocator(),
-		builder: &board.Builder{
-			Nearby: airplanes.New(),
-			Routes: routes,
-		},
-	}, nil
+		builder: &board.Builder{Routes: routes},
+	}
+	app.applyProviderLocked()
+	return app, nil
+}
+
+func (a *App) applyProviderLocked() {
+	choice := provider.Select(a.cfg.APIKey, a.cfg.RefreshS)
+	a.builder.Nearby = choice.Client
+}
+
+func (a *App) publicSettingsLocked() settings.Settings {
+	out := a.cfg
+	out.APIKey = ""
+	choice := provider.Select(a.cfg.APIKey, a.cfg.RefreshS)
+	out.RefreshS = choice.RefreshS
+	return out
 }
 
 // GetState returns saved settings and whether the startup screen is needed.
 func (a *App) GetState() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return State{Settings: a.cfg, NeedLocation: !a.cfg.LocationSet}
+	choice := provider.Select(a.cfg.APIKey, a.cfg.RefreshS)
+	return State{
+		Settings:     a.publicSettingsLocked(),
+		NeedLocation: !a.cfg.LocationSet,
+		Source:       choice.Name,
+		SourceLabel:  choice.Label,
+		KeySet:       choice.Keyed,
+		RefreshS:     choice.RefreshS,
+	}
 }
 
 // DetectLocation uses ipwho.is. On failure the UI falls back to manual entry.
@@ -100,7 +124,7 @@ func (a *App) SaveLocation(lat, lon float64, label string, radiusNM int) (settin
 	if err := settings.Save(a.path, a.cfg); err != nil {
 		return settings.Settings{}, err
 	}
-	return a.cfg, nil
+	return a.publicSettingsLocked(), nil
 }
 
 // UpdateSettings changes radius, units, or refresh interval.
@@ -114,13 +138,37 @@ func (a *App) UpdateSettings(radiusNM int, units string, refreshS int) (settings
 	if err := settings.Save(a.path, a.cfg); err != nil {
 		return settings.Settings{}, err
 	}
-	return a.cfg, nil
+	a.applyProviderLocked()
+	return a.publicSettingsLocked(), nil
+}
+
+// SetAPIKey saves an airplanes.live key. An empty key clears it.
+func (a *App) SetAPIKey(key string) (State, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfg.APIKey = strings.TrimSpace(key)
+	a.cfg = a.cfg.Normalized()
+	if err := settings.Save(a.path, a.cfg); err != nil {
+		return State{}, err
+	}
+	a.applyProviderLocked()
+	choice := provider.Select(a.cfg.APIKey, a.cfg.RefreshS)
+	return State{
+		Settings:     a.publicSettingsLocked(),
+		NeedLocation: !a.cfg.LocationSet,
+		Source:       choice.Name,
+		SourceLabel:  choice.Label,
+		KeySet:       choice.Keyed,
+		RefreshS:     choice.RefreshS,
+	}, nil
 }
 
 // RefreshBoard fetches overhead flights. Errors keep the last good snapshot.
 func (a *App) RefreshBoard() board.Snapshot {
 	a.mu.Lock()
 	cfg := a.cfg
+	choice := provider.Select(cfg.APIKey, cfg.RefreshS)
+	cfg.RefreshS = choice.RefreshS
 	a.mu.Unlock()
 	if !cfg.LocationSet {
 		return board.Snapshot{Error: "location is not set"}

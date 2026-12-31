@@ -16,6 +16,7 @@ import (
 
 const (
 	DefaultBaseURL = "https://api.airplanes.live"
+	ADSBLolBaseURL = "https://api.adsb.lol"
 	UserAgent      = "flight-lookup/1.0 (personal overhead display; non-commercial)"
 	APIKeyEnv      = "AIRPLANES_LIVE_API_KEY"
 	minInterval    = time.Second
@@ -39,6 +40,7 @@ type Aircraft struct {
 
 // Client fetches aircraft around a point. It never exceeds one request per second.
 type Client struct {
+	Name        string
 	BaseURL     string
 	HTTP        *http.Client
 	UserAgent   string
@@ -52,10 +54,22 @@ type Client struct {
 // New returns a client aimed at the public API.
 func New() *Client {
 	return &Client{
+		Name:        "airplanes.live",
 		BaseURL:     DefaultBaseURL,
 		HTTP:        &http.Client{Timeout: 12 * time.Second},
 		UserAgent:   UserAgent,
 		APIKey:      os.Getenv(APIKeyEnv),
+		MinInterval: minInterval,
+	}
+}
+
+// NewADSBLol returns a client for the adsb.lol v2 point API.
+func NewADSBLol() *Client {
+	return &Client{
+		Name:        "adsb.lol",
+		BaseURL:     ADSBLolBaseURL,
+		HTTP:        &http.Client{Timeout: 12 * time.Second},
+		UserAgent:   UserAgent,
 		MinInterval: minInterval,
 	}
 }
@@ -107,12 +121,12 @@ func (c *Client) Nearby(ctx context.Context, lat, lon float64, radiusNM int) ([]
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("airplanes.live: %w", err)
+		return nil, fmt.Errorf("%s: %w", c.name(), err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return nil, fmt.Errorf("airplanes.live read: %w", err)
+		return nil, fmt.Errorf("%s read: %w", c.name(), err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(body))
@@ -120,13 +134,13 @@ func (c *Client) Nearby(ctx context.Context, lat, lon float64, radiusNM int) ([]
 			msg = msg[:180]
 		}
 		if msg == "" {
-			return nil, fmt.Errorf("airplanes.live status %d", resp.StatusCode)
+			return nil, fmt.Errorf("%s status %d", c.name(), resp.StatusCode)
 		}
-		return nil, fmt.Errorf("airplanes.live status %d: %s", resp.StatusCode, msg)
+		return nil, fmt.Errorf("%s status %d: %s", c.name(), resp.StatusCode, msg)
 	}
 	var parsed pointResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("airplanes.live decode: %w", err)
+		return nil, fmt.Errorf("%s decode: %w", c.name(), err)
 	}
 	out := make([]Aircraft, 0, len(parsed.AC))
 	for _, raw := range parsed.AC {
@@ -208,6 +222,13 @@ func parseAltitude(raw json.RawMessage) (float64, bool, bool) {
 		}
 	}
 	return 0, false, false
+}
+
+func (c *Client) name() string {
+	if c.Name != "" {
+		return c.Name
+	}
+	return "airplanes.live"
 }
 
 func formatCoord(v float64) string {

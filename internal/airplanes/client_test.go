@@ -94,6 +94,34 @@ func TestNearbyHTTPError(t *testing.T) {
 	}
 }
 
+func TestADSBLolNearbyUsesPointPath(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/point/45.5017/-73.5673/50" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.Header.Get("X-API-Key") != "" {
+			t.Errorf("adsb.lol fallback should not send a key")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ac": []map[string]any{
+				{"hex": "c006fe", "flight": "CRQ1134", "lat": 45.63, "lon": -73.46, "alt_baro": 4150, "gs": 211.1, "track": 254.0},
+			},
+			"total": 1,
+		})
+	}))
+	defer srv.Close()
+	c := NewADSBLol()
+	c.BaseURL = srv.URL
+	c.MinInterval = time.Millisecond
+	got, err := c.Nearby(context.Background(), 45.5017, -73.5673, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Callsign != "CRQ1134" {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
 func TestNearbySendsOptionalAPIKey(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-API-Key") != "test-key" {

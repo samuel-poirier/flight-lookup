@@ -26,6 +26,7 @@ type Settings struct {
 	RadiusNM    int     `json:"radius_nm"`
 	Units       string  `json:"units"`
 	RefreshS    int     `json:"refresh_s"`
+	APIKey      string  `json:"api_key,omitempty"`
 }
 
 // Default returns unset location with board defaults.

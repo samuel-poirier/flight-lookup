@@ -100,13 +100,20 @@ Native Pi Zero 2 W RSS is unmeasured. Measure it on the device after launch. If 
 
 Example coordinates in this repository are Montréal city centre, 45.5017, -73.5673. This app is a personal display, not a commercial tracker.
 
-As of late 2026, airplanes.live no longer answers anonymous clients. A request without access returns HTTP 403. Feeders get complimentary access from the public IP of the receiver. Otherwise create a key on [API plans](https://airplanes.live/api-plans/) and export it before launch:
+Live positions come from one of two sources.
 
-```bash
-export AIRPLANES_LIVE_API_KEY=your-key
-```
+If an airplanes.live key is set, the app calls `GET https://api.airplanes.live/v2/point/{lat}/{lon}/{radius_nm}` and sends the key in `X-API-Key`. Set the key in Settings, or export `AIRPLANES_LIVE_API_KEY`. A saved Settings key wins over the environment variable. The key is stored only in the local settings file. A 403 with a key shows `airplanes.live key rejected`.
 
-The key is read from the environment. It is never stored in the repository. adsbdb still needs no key.
+If no airplanes.live key is set, the app uses adsb.lol: `GET https://api.adsb.lol/v2/point/{lat}/{lon}/{radius}`. That response uses the same v2 `ac` format.
+
+Neither free source can sustain a 30 second refresh for a full day:
+
+- [adsb.lol API limits](https://www.adsb.lol/docs/open-data/api), updated 4 December 2026: no key, 500 requests/day per IP. A free adhoc key is 1,000/day. Over quota returns 429.
+- [OpenSky REST API](https://openskynetwork.github.io/opensky-api/rest.html): anonymous users get 400 credits/day. A bounding box of 50 nm around Montréal is under 25 square degrees, so each `/api/states/all` call costs 1 credit. A free Standard account gets 4,000 credits/day, which can cover 2,880 calls, but that needs an OpenSky account and OAuth client. A live call from this environment failed during the TLS handshake.
+
+adsb.lol is the closer no-key fallback: 500 requests/day versus OpenSky's 400 anonymous credits, and it needs no account. 2,880 calls/day does not fit in 500. The board therefore refreshes adsb.lol every 180 seconds, which leaves room for manual refreshes, and it shows that real interval. With an airplanes.live key, the default interval stays 30 seconds.
+
+A failed update keeps the last flights, switches LIVE to STALE or OFFLINE, and shows `source unavailable` when the active source cannot be reached. Airline, IATA flight number, and route still come from adsbdb, with an in-memory and disk cache.
 
 ## Checks
 

@@ -52,6 +52,7 @@
   }
 
   function render() {
+    root.classList.remove("has-error");
     if (state.screen === "startup") return renderStartup();
     if (state.screen === "settings") return renderSettings();
     return renderBoard();
@@ -66,30 +67,36 @@
     const visible = flights.slice(start, start + 3);
     const loc = snap.location_label || state.settings.label || "Location";
     const err = snap.error || state.error;
+    const failing = Boolean(err);
+    const hasData = flights.length > 0 || Boolean(state.updatedText);
+    const liveClass = !failing ? "live" : (hasData && snap.stale ? "live stale" : "live offline");
+    const liveLabel = !failing ? "LIVE" : (hasData && snap.stale ? "STALE" : "OFFLINE");
     root.dataset.screen = "board";
+    root.classList.toggle("has-error", failing);
     root.innerHTML = `
       <div class="hd">
         <div class="loc"><svg><use href="#i-pin"/></svg><div><small>OVERHEAD · DEPARTURE BOARD</small>${escapeHtml(loc)}</div></div>
         <div class="sp"></div>
-        <span class="live"><i></i>LIVE</span>
+        <span class="${liveClass}"><i></i>${liveLabel}</span>
         <span class="clock">${clock()}</span>
         <button class="btn icon-btn ghost" data-act="settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
       </div>
-      ${closest ? featured(closest) : emptyFeatured()}
+      ${closest ? featured(closest) : emptyFeatured(err)}
       <div class="board-wrap ${scrollable ? "scrollable" : ""}">
         <div class="board ${scrollable ? "scrollable" : ""}">
           <div class="brow h"><span></span><span>FLIGHT</span><span>AIRLINE</span><span>ROUTE</span><span style="text-align:right">ALTITUDE</span><span style="text-align:right">DISTANCE</span></div>
-          <div class="rows">${flights.length ? visible.map((f, i) => row(f, start + i === 0 && start === 0)).join("") : `<div class="empty">No flights overhead right now.<br>The board will refresh automatically.</div>`}</div>
+          <div class="rows">${flights.length ? visible.map((f, i) => row(f, start + i === 0 && start === 0)).join("") : `<div class="empty">${err ? escapeHtml(boardError(err, false)) : "No flights overhead right now.<br>The board will refresh automatically."}</div>`}</div>
         </div>
         <div class="scroll-btns">
           <button class="btn" data-act="up" aria-label="Scroll up"><svg><use href="#i-up"/></svg></button>
           <button class="btn" data-act="down" aria-label="Scroll down"><svg><use href="#i-down"/></svg></button>
         </div>
       </div>
+      <div class="banner ${err ? "show" : ""}">${err ? escapeHtml(boardError(err, flights.length > 0)) : ""}</div>
       <div class="foot">
         <div class="route2">${footerRoute(closest)}<span>${flights.length} flight${flights.length === 1 ? "" : "s"} within ${snap.radius_nm || state.settings.radius_nm} nm</span></div>
         <div class="sp"></div>
-        <div class="upd"><b>Next update in ${state.countdown} s · every ${state.settings.refresh_s || 30} s</b><br><span class="muted">${err ? "Update failed. Showing last data." : (state.updatedText ? "Updated " + state.updatedText : "Waiting for first update")}</span></div>
+        <div class="upd"><b>Next update in ${state.countdown} s · every ${state.settings.refresh_s || 30} s</b><br><span class="muted">${state.updatedText ? "Updated " + state.updatedText : "Waiting for first update"}</span></div>
         <button class="btn primary refresh" data-act="refresh"><svg><use href="#i-refresh"/></svg>REFRESH</button>
       </div>`;
   }
@@ -107,11 +114,14 @@
     <div class="flaps">${flaps(f.origin)}<span class="arrow">→</span>${flaps(f.destination)}</div></div>`;
   }
 
-  function emptyFeatured() {
+  function emptyFeatured(err) {
+    const title = err ? "NO UPDATE · WAITING" : "NO FLIGHT · CLOSEST OVERHEAD";
+    const code = err ? "WAIT" : "CLEAR";
+    const meta = err ? "Updates are failing<br>retrying on the next tick" : `The sky is quiet<br>within ${state.settings.radius_nm} nm`;
     return `<div class="feat"><div class="top">
       <span class="badge b-def">--</span>
-      <div><div class="al">NO FLIGHT · CLOSEST OVERHEAD</div><div class="fn">CLEAR</div></div>
-      <div class="meta">The sky is quiet<br>within ${state.settings.radius_nm} nm</div>
+      <div><div class="al">${title}</div><div class="fn">${code}</div></div>
+      <div class="meta">${meta}</div>
     </div>
     <div class="flaps">${flaps("")}<span class="arrow">→</span>${flaps("")}</div></div>`;
   }
@@ -128,10 +138,8 @@
   }
 
   function footerRoute(f) {
-    if (!f || !f.origin || !f.destination) return `<span>Watching overhead traffic</span>`;
-    const left = f.origin_city ? `${f.origin} ${f.origin_city}` : f.origin;
-    const right = f.dest_city ? `${f.destination} ${f.dest_city}` : f.destination;
-    return `<span><b>${escapeHtml(f.origin)}</b> ${escapeHtml(f.origin_city || "")} → <b>${escapeHtml(f.destination)}</b> ${escapeHtml(f.dest_city || "")}</span>`.replace(left, left);
+    if (!f || !f.origin || !f.destination) return `<span>No route</span>`;
+    return `<span><b>${escapeHtml(f.origin)}</b> → <b>${escapeHtml(f.destination)}</b></span>`;
   }
 
   function renderStartup() {
@@ -184,12 +192,29 @@
           <div class="set-row"><div><div class="k">Units</div><div class="s">Altitude and speed</div></div><div class="v">${unitLabel}</div><button class="btn change" data-act="ch-units">CHANGE</button></div>
         </div>
         <div class="side">
-          <div class="info"><div class="lbl2">DATA</div><div class="big">airplanes.live · adsbdb</div></div>
-          <div class="info"><div class="lbl2">DISPLAY</div><div class="big">1024 × 600 · fullscreen</div></div>
+          <div class="info"><div class="lbl2">DATA</div><div class="big">${escapeHtml(state.sourceLabel || "Data: adsb.lol (free)")}</div><div class="s">adsbdb for airline and route</div></div>
+          <label class="lbl" for="apikey">AIRPLANES.LIVE KEY</label>
+          <input id="apikey" type="password" autocomplete="off" placeholder="${state.keySet ? "Key saved" : "Optional key"}">
+          <div class="pair">
+            <button class="btn change" data-act="save-key">SAVE KEY</button>
+            <button class="btn change" data-act="clear-key">CLEAR KEY</button>
+          </div>
           <button class="exit" data-act="exit"><svg width="28" height="28"><use href="#i-power"/></svg>EXIT APP</button>
           <div class="hint">Closes the app so it can be restarted.</div>
         </div>
       </div>`;
+  }
+
+  function boardError(err, hasFlights) {
+    const text = String(err || "");
+    const lower = text.toLowerCase();
+    const rejected = lower.includes("key rejected") || lower.includes("status 403") || lower.includes("api key");
+    const unavailable = lower.includes("source unavailable") || lower.includes("status 429");
+    let message = text;
+    if (rejected) message = "airplanes.live key rejected";
+    else if (unavailable) message = "source unavailable";
+    if (hasFlights) return message + " Showing last data.";
+    return message;
   }
 
   function escapeHtml(v) {
@@ -205,7 +230,7 @@
       const snap = await api.call("RefreshBoard");
       state.snapshot = snap;
       state.error = snap.error || "";
-      if (!snap.stale || !state.updatedText) {
+      if (!snap.error) {
         const d = new Date();
         state.updatedText = d.toTimeString().slice(0, 8);
       }
@@ -224,6 +249,9 @@
     try {
       const st = await api.call("GetState");
       state.settings = st.settings || st.Settings || state.settings;
+      state.sourceLabel = st.source_label || st.SourceLabel || "Data: adsb.lol (free)";
+      state.keySet = Boolean(st.key_set ?? st.KeySet);
+      if (st.refresh_s || st.RefreshS) state.settings.refresh_s = st.refresh_s || st.RefreshS;
       const need = st.need_location ?? st.NeedLocation;
       state.radius = state.settings.radius_nm || 25;
       if (need || mockMode === "startup") state.screen = "startup";
@@ -312,8 +340,28 @@
       state.settings = await api.call("UpdateSettings", state.settings.radius_nm, next, state.settings.refresh_s);
       render();
     }
+    if (act === "save-key") {
+      const input = document.getElementById("apikey");
+      const key = input ? input.value.trim() : "";
+      const st = await api.call("SetAPIKey", key);
+      applyState(st);
+      render();
+    }
+    if (act === "clear-key") {
+      const st = await api.call("SetAPIKey", "");
+      applyState(st);
+      render();
+    }
     if (act === "exit") api.call("Quit");
   });
+
+  function applyState(st) {
+    if (!st) return;
+    state.settings = st.settings || st.Settings || state.settings;
+    state.sourceLabel = st.source_label || st.SourceLabel || state.sourceLabel;
+    state.keySet = Boolean(st.key_set ?? st.KeySet);
+    if (st.refresh_s || st.RefreshS) state.settings.refresh_s = st.refresh_s || st.RefreshS;
+  }
 
   async function savePlace(lat, lon, label) {
     state.settings = await api.call("SaveLocation", lat, lon, label, state.radius);

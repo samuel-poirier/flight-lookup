@@ -2,6 +2,9 @@
   const params = new URLSearchParams(location.search);
   const mode = params.get("mock");
   if (!mode) return;
+  if (mode === "live") {
+    window.FLIGHT_LOOKUP_LIVE = true;
+  }
 
   const now = new Date();
   const pad = (n) => String(n).padStart(2, "0");
@@ -29,14 +32,21 @@
   const settings = {
     location_set: mode !== "startup",
     lat: 45.5017, lon: -73.5673, label: "Montréal, QC",
-    radius_nm: 25, units: "aviation", refresh_s: 30,
+    radius_nm: mode === "live" ? 50 : 25, units: "aviation", refresh_s: 180,
   };
 
   window.FLIGHT_LOOKUP_MOCK = {
     mode,
     stamp,
     async GetState() {
-      return { settings, need_location: mode === "startup" };
+      return {
+        settings,
+        need_location: mode === "startup",
+        source: "adsb.lol",
+        source_label: "Data: adsb.lol (free)",
+        key_set: false,
+        refresh_s: 180,
+      };
     },
     async DetectLocation() {
       if (mode === "detect-fail") throw new Error("location detect failed");
@@ -54,13 +64,35 @@
       settings.radius_nm = radius; settings.units = units; settings.refresh_s = refresh;
       return settings;
     },
+    async SetAPIKey(key) {
+      settings.api_key = "";
+      return {
+        settings,
+        need_location: false,
+        source: key ? "airplanes.live" : "adsb.lol",
+        source_label: key ? "Data: airplanes.live (key)" : "Data: adsb.lol (free)",
+        key_set: Boolean(key),
+        refresh_s: key ? 30 : 180,
+      };
+    },
     async RefreshBoard() {
+      if (mode === "live") {
+        const res = await fetch("/live-snapshot.json");
+        return res.json();
+      }
       if (mode === "empty") {
         return snap([]);
       }
       if (mode === "error") {
         const s = snap(flights.slice(0, 3));
         s.error = "airplanes.live status 502";
+        s.stale = true;
+        s.updated_at = new Date().toISOString();
+        return s;
+      }
+      if (mode === "auth") {
+        const s = snap(flights.slice(0, 3));
+        s.error = "airplanes.live key rejected";
         s.stale = true;
         s.updated_at = new Date().toISOString();
         return s;
@@ -77,7 +109,7 @@
     return {
       location_label: "Montréal, QC",
       lat: 45.5017, lon: -73.5673, radius_nm: 25, units: "aviation", refresh_s: 30,
-      flights: list, updated_at: new Date().toISOString(), error: "", stale: false,
+      flights: list, updated_at: new Date().toISOString(), error: "", stale: false, refresh_s: 180,
     };
   }
 })();

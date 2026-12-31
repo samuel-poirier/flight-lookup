@@ -36,6 +36,7 @@ bin/
 
 # Local screenshot output from the fit check
 docs/screenshots/*.png
+frontend/live-snapshot.json
 
 
 # Rust
